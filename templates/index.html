@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISMA STUDIO — Lead Finder</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #0a0a0a; color: #e0e0e0; font-family: 'Inter', sans-serif; padding: 32px 20px; max-width: 680px; margin: 0 auto; }
+.logo { font-size: 11px; font-weight: 700; letter-spacing: 3px; color: #444; text-transform: uppercase; margin-bottom: 10px; }
+h1 { font-size: 24px; font-weight: 700; color: #fff; margin-bottom: 28px; }
+.form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
+label { font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #555; margin-bottom: 4px; display: block; }
+input, select { width: 100%; background: #111; border: 1px solid #222; border-radius: 8px; padding: 12px 14px; color: #fff; font-size: 14px; font-family: inherit; outline: none; }
+input:focus, select:focus { border-color: #444; }
+select option { background: #111; }
+.row { display: flex; gap: 10px; }
+.row > div { flex: 1; }
+.btn-search { background: #fff; color: #000; font-weight: 700; font-size: 14px; padding: 13px; border-radius: 8px; border: none; cursor: pointer; width: 100%; transition: background 0.2s; }
+.btn-search:hover { background: #ddd; }
+.btn-search:disabled { background: #222; color: #555; cursor: not-allowed; }
+.stats { display: flex; gap: 20px; margin-bottom: 20px; }
+.stat-num { font-size: 26px; font-weight: 700; color: #fff; }
+.stat-label { font-size: 11px; color: #444; text-transform: uppercase; letter-spacing: 1px; }
+.skipped-note { color: #444; font-size: 13px; margin-bottom: 16px; }
+.divider { border: none; border-top: 1px solid #1a1a1a; margin: 20px 0; }
+.card { background: #111; border: 1px solid #1e1e1e; border-radius: 12px; padding: 16px 18px; margin-bottom: 10px; display: flex; align-items: center; gap: 14px; }
+.card.contacted { opacity: 0.35; }
+.num { font-size: 16px; font-weight: 700; color: #2a2a2a; min-width: 32px; }
+.info { flex: 1; min-width: 0; }
+.name { font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { font-size: 12px; color: #555; margin-bottom: 2px; }
+.btn-wa { background: #25D366; color: #000; font-weight: 700; font-size: 12px; padding: 10px 14px; border-radius: 8px; text-decoration: none; white-space: nowrap; flex-shrink: 0; }
+.btn-wa:hover { background: #20c05c; }
+.empty { color: #333; text-align: center; padding: 50px 0; font-size: 14px; }
+.error { color: #e05555; font-size: 13px; margin-bottom: 16px; }
+.spinner { display: none; text-align: center; color: #444; padding: 40px 0; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<div class="logo">Isma Studio</div>
+<h1>Lead Finder</h1>
+
+<div class="form">
+  <div>
+    <label>Categoria</label>
+    <input id="categoria" type="text" placeholder="es. barbiere, ristorante, parrucchiere">
+  </div>
+  <div>
+    <label>Città</label>
+    <input id="city" type="text" placeholder="es. Chieri TO" value="Chieri TO">
+  </div>
+  <div class="row">
+    <div>
+      <label>Modalità</label>
+      <select id="mode" onchange="toggleRadius()">
+        <option value="area">Area attorno alla città</option>
+        <option value="city">Solo la città</option>
+      </select>
+    </div>
+    <div id="radius-wrap">
+      <label>Raggio (km)</label>
+      <input id="radius" type="number" value="10" min="1" max="50">
+    </div>
+  </div>
+  <button class="btn-search" id="searchBtn" onclick="doSearch()">Cerca lead</button>
+</div>
+
+<div class="error" id="error"></div>
+<div class="spinner" id="spinner">Ricerca in corso...</div>
+<div id="results"></div>
+
+<script>
+const STORAGE_KEY = "isma_contacted";
+
+function getContacted() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+  catch { return []; }
+}
+
+function markContacted(place_id) {
+  const list = getContacted();
+  if (!list.includes(place_id)) {
+    list.push(place_id);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  }
+}
+
+function toggleRadius() {
+  document.getElementById("radius-wrap").style.display =
+    document.getElementById("mode").value === "area" ? "block" : "none";
+}
+
+async function doSearch() {
+  const categoria = document.getElementById("categoria").value.trim();
+  const city      = document.getElementById("city").value.trim() || "Chieri TO";
+  const mode      = document.getElementById("mode").value;
+  const radius_km = parseInt(document.getElementById("radius").value) || 10;
+  const contacted = getContacted();
+
+  document.getElementById("error").textContent = "";
+  document.getElementById("results").innerHTML = "";
+
+  if (!categoria) {
+    document.getElementById("error").textContent = "Inserisci una categoria.";
+    return;
+  }
+
+  document.getElementById("searchBtn").disabled = true;
+  document.getElementById("spinner").style.display = "block";
+
+  try {
+    const res = await fetch("/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ categoria, city, mode, radius_km, contacted })
+    });
+    const data = await res.json();
+
+    if (data.error) {
+      document.getElementById("error").textContent = data.error;
+      return;
+    }
+
+    renderResults(data.leads, data.skipped, contacted);
+  } catch (e) {
+    document.getElementById("error").textContent = "Errore di rete. Riprova.";
+  } finally {
+    document.getElementById("searchBtn").disabled = false;
+    document.getElementById("spinner").style.display = "none";
+  }
+}
+
+function renderResults(leads, skipped, contacted) {
+  const container = document.getElementById("results");
+  const total = getContacted().length;
+
+  let html = '<div class="stats">'
+    + '<div class="stat"><div class="stat-num">' + leads.length + '</div><div class="stat-label">Nuovi lead</div></div>'
+    + '<div class="stat"><div class="stat-num">' + skipped + '</div><div class="stat-label">Saltati</div></div>'
+    + '<div class="stat"><div class="stat-num">' + total + '</div><div class="stat-label">Contattati totali</div></div>'
+    + '</div>';
+
+  if (skipped > 0) {
+    html += '<div class="skipped-note">&#9198; ' + skipped + ' attivita già contattate in passato — saltate</div>';
+  }
+
+  html += '<hr class="divider">';
+
+  if (leads.length === 0) {
+    html += '<div class="empty">Nessun lead trovato. Prova un\'altra categoria o città.</div>';
+  } else {
+    leads.forEach(function(lead, i) {
+      html += '<div class="card" id="card-' + i + '">'
+        + '<div class="num">#' + (i + 1) + '</div>'
+        + '<div class="info">'
+        + '<div class="name">' + lead.nome + '</div>'
+        + '<div class="meta">&#128205; ' + lead.indirizzo + '</div>'
+        + '<div class="meta">&#128241; ' + lead.telefono + '</div>'
+        + '</div>'
+        + '<a class="btn-wa" href="' + lead.wa_link + '" target="_blank" onclick="handleContact(\'' + lead.place_id + '\',' + i + ')">&#128172; WhatsApp</a>'
+        + '</div>';
+    });
+  }
+
+  container.innerHTML = html;
+}
+
+function handleContact(place_id, idx) {
+  markContacted(place_id);
+  const card = document.getElementById("card-" + idx);
+  if (card) card.classList.add("contacted");
+  // update total stat
+  const stat = document.querySelector(".stat-num");
+  if (stat) stat.textContent = getContacted().length;
+}
+
+toggleRadius();
+</script>
+</body>
+</html>
